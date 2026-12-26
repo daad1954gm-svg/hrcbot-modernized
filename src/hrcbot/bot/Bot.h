@@ -10,6 +10,7 @@
 #include <eiface.h>
 #include <mathlib/vector.h>
 #include <game/server/iplayerinfo.h>
+#include "core/PropFinder.h"
 
 namespace hrc
 {
@@ -28,6 +29,17 @@ enum BotState
 	BOT_STATE_ATTACK,
 	BOT_STATE_DEAD,
 };
+
+enum GravPhase
+{
+	GRAV_NONE = 0,
+	GRAV_FETCH, // Walking to a prop and grabbing it.
+	GRAV_HOLD,  // Carrying it and lining up the throw.
+};
+
+// Totals for hrcbot_info (Bot_gravgun.cpp).
+extern int g_gravPickups;
+extern int g_gravThrows;
 
 // Recovered interface names: IBot / IBotBaseInterface.
 class IBot
@@ -100,6 +112,16 @@ private:
 	void DetectPlayers();
 	void HandleEvents();
 
+	// Gravity gun (Bot_gravgun.cpp).
+	bool ThinkGravGun(float dt);
+	bool StartGravGun();
+	void FetchProp(float dt);
+	void ThrowProp(float dt);
+	void EndGravGun(bool failed);
+	void PutGravGunAway();
+	float AimGravGun(const Vector &point, float step, float yawOff,
+	                 float pitchOff);
+
 	void ChooseTarget();
 	void AimAt(const Vector &point, float dt);
 	void MoveToward(const Vector &point, float dt);
@@ -136,6 +158,25 @@ private:
 	float m_driveWait;
 	Vector m_bodyOrigin;
 	bool m_hasBodyOrigin;
+
+	GravPhase m_gravPhase;
+	PropInfo m_gravProp;
+	edict_t *m_gravSkip;
+	edict_t *m_gravAimTarget;
+	QAngle m_gravAngles;
+	Vector m_gravAimLast;
+	Vector m_gravAimVel;
+	float m_gravMass; // Before pickup; the gun lowers it while carrying.
+	float m_gravYawOff;
+	float m_gravPitchOff;
+	float m_gravNext;
+	float m_gravReady;
+	float m_gravDeadline;
+	float m_gravSwitchTime;
+	int m_gravSwitchTry;
+	bool m_gravGrabbing;
+	bool m_gravThrowing;
+	char m_gravOldWeapon[64];
 };
 
 } // namespace hrc

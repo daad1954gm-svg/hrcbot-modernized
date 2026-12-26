@@ -52,12 +52,24 @@ Bot::Bot(edict_t *edict, const char *name, int team, Poseidon *nav)
 	  m_respawnTimer(0.0f), m_jumpTimer(0.0f), m_wanderTimer(0.0f),
 	  m_wanderYaw(0.0f), m_stuckTimer(0.0f), m_stuckCount(0), m_target(NULL),
 	  m_hasMoveGoal(false), m_warnedNoDrive(false), m_wasAlive(false),
-	  m_driveWait(0.0f), m_bodyOrigin(0, 0, 0), m_hasBodyOrigin(false)
+	  m_driveWait(0.0f), m_bodyOrigin(0, 0, 0), m_hasBodyOrigin(false),
+	  m_gravPhase(GRAV_NONE), m_gravSkip(NULL), m_gravAimTarget(NULL),
+	  m_gravAngles(0, 0, 0), m_gravAimLast(0, 0, 0), m_gravAimVel(0, 0, 0),
+	  m_gravMass(0.0f), m_gravYawOff(0.0f), m_gravPitchOff(0.0f),
+	  m_gravNext(0.0f), m_gravReady(0.0f), m_gravDeadline(0.0f),
+	  m_gravSwitchTime(0.0f), m_gravSwitchTry(0), m_gravGrabbing(false),
+	  m_gravThrowing(false)
 {
 	snprintf(m_name, sizeof(m_name), "%s", name ? name : "Bot");
 	m_aimPoint.Init();
 	m_moveGoal.Init();
 	m_lastStuckPos.Init();
+	m_gravOldWeapon[0] = '\0';
+	m_gravProp.edict = NULL;
+	m_gravProp.serial = 0;
+	m_gravProp.center.Init();
+	m_gravProp.mass = 0.0f;
+	m_gravProp.held = false;
 }
 
 Bot::~Bot() {}
@@ -584,6 +596,8 @@ void Bot::Think()
 	default:
 		HandleEvents();
 		DetectPlayers();
+		if (ThinkGravGun(dt))
+			break;
 		// A known enemy overrides any navigation or wandering.
 		if (m_target && (m_state == BOT_STATE_IDLE ||
 		                 m_state == BOT_STATE_PREPARE_TRIP ||

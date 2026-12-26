@@ -31,6 +31,8 @@ ConVar *g_cvClan = NULL;
 ConVar *g_cvLog = NULL;
 ConVar *g_cvStatusMsgs = NULL;
 ConVar *g_cvPhysicsBody = NULL;
+ConVar *g_cvGravGun = NULL;
+ConVar *g_cvGravGunChance = NULL;
 
 struct CvarSpec
 {
@@ -123,6 +125,12 @@ static const CvarSpec s_specs[] =
 	{ "hrcbot_physicsbody", "1", A,
 	  "Keep each bot's physics body on the bot so thrown props can hurt it "
 	  "(1=on, 0=off)", &g_cvPhysicsBody },
+	{ "hrcbot_gravgun", "1", A,
+	  "Let the bots pick up props with the gravity gun and throw them at "
+	  "enemies (1=on, 0=off)", &g_cvGravGun },
+	{ "hrcbot_gravgunchance", "50", A,
+	  "How often a bot goes for a nearby prop when it sees an enemy, from 0 "
+	  "(never) to 100 (whenever it can)", &g_cvGravGunChance },
 };
 
 void RegisterConvars(IConCommandBaseAccessor *accessor)
