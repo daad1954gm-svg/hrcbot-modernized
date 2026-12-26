@@ -9,6 +9,7 @@
 
 #include "HrcEngine.h"
 #include "Hibernate.h"
+#include "PhysBody.h"
 #include "Tools.h"
 #include "bot/Bot.h"
 #include "plugin/hrcbot_cvars.h"
@@ -63,7 +64,7 @@ GameManager::GameManager()
 	: m_dedale(NULL), m_poseidon(NULL), m_mapCrc(0), m_maxClients(0),
 	  m_teamPlay(false), m_levelLoaded(false), m_analysed(false),
 	  m_navLoaded(false), m_pendingSeed(false),
-	  m_nextMaintenance(0.0f), m_hibernateTicks(0)
+	  m_nextMaintenance(0.0f), m_hibernateTicks(0), m_physicsBodies(0)
 {
 	m_mapName[0] = '\0';
 	m_dedale = new Dedale(&m_network, &m_raster);
@@ -555,6 +556,11 @@ void GameManager::OnGameFrame()
 		if (b)
 			b->Think();
 	}
+	// After the bots have moved, so the bodies are in place for the next
+	// physics step.
+	m_physicsBodies = 0;
+	if (g_cvPhysicsBody && g_cvPhysicsBody->GetBool())
+		m_physicsBodies = SyncBotPhysicsBodies(m_bots);
 	MaybeSeedAnalysis();
 	if (now >= m_nextMaintenance)
 	{
@@ -688,6 +694,10 @@ void GameManager::CmdInfo(const CCommand &args)
 	HRC_MSG("Nodes=%i arcs=%i rooms=%i gateways=%i", m_network.NodeCount(),
 	        m_network.ArcCount(), m_network.RoomCount(),
 	        m_network.GatewayCount());
+	HRC_MSG("Physics bodies: interface=%s enabled=%i following=%i of %i bots",
+	        g_physics ? "ok" : "MISSING",
+	        g_cvPhysicsBody && g_cvPhysicsBody->GetBool() ? 1 : 0,
+	        m_physicsBodies, BotCount());
 	if (g_globals)
 	{
 		HRC_MSG("tick=%i curtime=%.2f frametime=%.5f", g_globals->tickcount,

@@ -52,7 +52,7 @@ Bot::Bot(edict_t *edict, const char *name, int team, Poseidon *nav)
 	  m_respawnTimer(0.0f), m_jumpTimer(0.0f), m_wanderTimer(0.0f),
 	  m_wanderYaw(0.0f), m_stuckTimer(0.0f), m_stuckCount(0), m_target(NULL),
 	  m_hasMoveGoal(false), m_warnedNoDrive(false), m_wasAlive(false),
-	  m_driveWait(0.0f)
+	  m_driveWait(0.0f), m_bodyOrigin(0, 0, 0), m_hasBodyOrigin(false)
 {
 	snprintf(m_name, sizeof(m_name), "%s", name ? name : "Bot");
 	m_aimPoint.Init();

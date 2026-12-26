@@ -73,6 +73,19 @@ public:
 	// Force the bot to respawn / change team.
 	void RequestRespawn();
 
+	// Physics body tracking (core/PhysBody.cpp): returns the distance moved
+	// since the previous call, or zero after a spawn.
+	Vector StepBodyOrigin(const Vector &origin)
+	{
+		Vector step(0, 0, 0);
+		if (m_hasBodyOrigin)
+			step = origin - m_bodyOrigin;
+		m_bodyOrigin = origin;
+		m_hasBodyOrigin = true;
+		return step;
+	}
+	void ForgetBodyOrigin() { m_hasBodyOrigin = false; }
+
 private:
 	// Behaviour steps (named after the original translation units).
 	void StateConnecting();
@@ -121,6 +134,8 @@ private:
 	bool m_warnedNoDrive;
 	bool m_wasAlive;
 	float m_driveWait;
+	Vector m_bodyOrigin;
+	bool m_hasBodyOrigin;
 };
 
 } // namespace hrc

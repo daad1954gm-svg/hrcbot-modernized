@@ -9,10 +9,12 @@
 #include <eiface.h>
 #include <tier1/convar.h>
 #include <filesystem.h>
+#include <vphysics_interface.h>
 
 #include "hrcbot_version.h"
 #include "core/HrcEngine.h"
 #include "core/GameManager.h"
+#include "core/PhysBody.h"
 #include "core/Tools.h"
 #include "hrcbot_cvars.h"
 
@@ -167,6 +169,12 @@ bool CHurricaneBotServerPlugin::Load(PluginId id, ISmmAPI *ismm,
 	            hrc::g_botManager ? "available" : "NOT available");
 	GET_V_IFACE_ANY(GetServerFactory, hrc::g_gameEnts, IServerGameEnts,
 	                INTERFACEVERSION_SERVERGAMEENTS);
+
+	// Optional: without it the bots still run, but props cannot hurt them.
+	hrc::g_physics = (IPhysics *)ismm->GetPhysicsFactory()(
+	    VPHYSICS_INTERFACE_VERSION, NULL);
+	hrc::LogMsg("IPhysics (%s): %s", VPHYSICS_INTERFACE_VERSION,
+	            hrc::g_physics ? "available" : "NOT available");
 
 	hrc::g_globals = ismm->GetCGlobals();
 	g_pCVar = hrc::g_cvar;

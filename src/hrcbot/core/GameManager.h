@@ -89,6 +89,7 @@ private:
 	bool m_pendingSeed; // Fresh map: analyse once the first bot has spawned.
 	float m_nextMaintenance;
 	int m_hibernateTicks;
+	int m_physicsBodies; // Bots whose physics body was synced last frame.
 };
 
 // Single global instance used by the plugin.

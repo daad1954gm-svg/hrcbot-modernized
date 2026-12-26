@@ -30,6 +30,7 @@ ConVar *g_cvNamesFile = NULL;
 ConVar *g_cvClan = NULL;
 ConVar *g_cvLog = NULL;
 ConVar *g_cvStatusMsgs = NULL;
+ConVar *g_cvPhysicsBody = NULL;
 
 struct CvarSpec
 {
@@ -119,6 +120,9 @@ static const CvarSpec s_specs[] =
 	{ "hrcbot_statusmsgs", "1", A,
 	  "Print bot join, kick, kill and death status lines to the server "
 	  "console (1=on, 0=off)", &g_cvStatusMsgs },
+	{ "hrcbot_physicsbody", "1", A,
+	  "Keep each bot's physics body on the bot so thrown props can hurt it "
+	  "(1=on, 0=off)", &g_cvPhysicsBody },
 };
 
 void RegisterConvars(IConCommandBaseAccessor *accessor)
