@@ -10,6 +10,7 @@
 #include "HrcEngine.h"
 #include "Hibernate.h"
 #include "PhysBody.h"
+#include "SpawnProtect.h"
 #include "Tools.h"
 #include "bot/Bot.h"
 #include "plugin/hrcbot_cvars.h"
@@ -552,6 +553,7 @@ void GameManager::OnGameFrame()
 {
 	UpdateHibernateControl();
 	float now = g_globals ? g_globals->curtime : 0.0f;
+	UpdateSpawnProtection();
 	for (int i = 0; i < m_bots.Count(); ++i)
 	{
 		Bot *b = m_bots.Get(i);
@@ -700,6 +702,11 @@ void GameManager::CmdInfo(const CCommand &args)
 	        g_physics ? "ok" : "MISSING",
 	        g_cvPhysicsBody && g_cvPhysicsBody->GetBool() ? 1 : 0,
 	        m_physicsBodies, BotCount());
+	HRC_MSG("Spawn protection: plugin=%s respect=%i protected players=%i",
+	        SpawnProtectionPluginFound() ? "found" : "not found",
+	        g_cvRespectSpawnProtection &&
+	            g_cvRespectSpawnProtection->GetBool() ? 1 : 0,
+	        SpawnProtectedCount());
 	int gravOnly = 0;
 	for (int i = 0; i < m_bots.Count(); ++i)
 		if (m_bots.Get(i) && m_bots.Get(i)->IsGravGunOnly())

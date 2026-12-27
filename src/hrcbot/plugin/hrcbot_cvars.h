@@ -43,6 +43,7 @@ extern ConVar *g_cvLog;
 extern ConVar *g_cvStatusMsgs;
 extern ConVar *g_cvPhysicsBody;
 extern ConVar *g_cvGravGun;
+extern ConVar *g_cvRespectSpawnProtection;
 extern ConVar *g_cvGravGunChance;
 
 // Creates and registers every convar through Metamod (META_REGCVAR).  The

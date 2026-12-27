@@ -8,6 +8,7 @@
 
 #include "core/Button.h"
 #include "core/HrcEngine.h"
+#include "core/SpawnProtect.h"
 #include "core/Tools.h"
 #include "map/Poseidon.h"
 #include "map/Navigation.h"
@@ -235,6 +236,8 @@ void Bot::ChooseTarget()
 			continue;
 		if (pi->IsDead() || !pi->IsConnected())
 			continue;
+		if (IsSpawnProtected(ent))
+			continue;
 		Vector pe = pi->GetAbsOrigin();
 		pe.z += BOT_EYE_HEIGHT * 0.85f;
 		float d = (pe - eye).Length();
@@ -254,7 +257,7 @@ void Bot::DetectPlayers()
 	{
 		IPlayerInfo *pi = g_playerInfoManager->GetPlayerInfo(m_target);
 		Vector eye = EyePosition();
-		if (!pi || pi->IsDead() ||
+		if (!pi || pi->IsDead() || IsSpawnProtected(m_target) ||
 		    !BotCanSee::CanSeePlayer(m_edict, eye, m_target,
 		                            BOT_ATTACK_RANGE))
 		{

@@ -33,6 +33,7 @@ ConVar *g_cvLog = NULL;
 ConVar *g_cvStatusMsgs = NULL;
 ConVar *g_cvPhysicsBody = NULL;
 ConVar *g_cvGravGun = NULL;
+ConVar *g_cvRespectSpawnProtection = NULL;
 ConVar *g_cvGravGunChance = NULL;
 
 struct CvarSpec
@@ -127,6 +128,9 @@ static const CvarSpec s_specs[] =
 	{ "hrcbot_physicsbody", "1", A,
 	  "Keep each bot's physics body on the bot so thrown props can hurt it "
 	  "(1=on, 0=off)", &g_cvPhysicsBody },
+	{ "hrcbot_respectspawnprotection", "1", A,
+	  "Bots ignore a player until the Spawn & Kill Protection plugin stops "
+	  "protecting them (1=on, 0=off)", &g_cvRespectSpawnProtection },
 	{ "hrcbot_gravgun", "1", A,
 	  "Let the bots pick up props with the gravity gun and throw them at "
 	  "enemies (1=on, 0=off)", &g_cvGravGun },
