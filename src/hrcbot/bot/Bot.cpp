@@ -53,7 +53,7 @@ Bot::Bot(edict_t *edict, const char *name, int team, Poseidon *nav)
 	  m_wanderYaw(0.0f), m_stuckTimer(0.0f), m_stuckCount(0), m_target(NULL),
 	  m_hasMoveGoal(false), m_warnedNoDrive(false), m_wasAlive(false),
 	  m_driveWait(0.0f), m_bodyOrigin(0, 0, 0), m_hasBodyOrigin(false),
-	  m_gravPhase(GRAV_NONE), m_gravSkip(NULL), m_gravAimTarget(NULL),
+	  m_gravPhase(GRAV_NONE), m_gravSkipNext(0), m_gravOnly(false), m_gravAimTarget(NULL),
 	  m_gravAngles(0, 0, 0), m_gravAimLast(0, 0, 0), m_gravAimVel(0, 0, 0),
 	  m_gravMass(0.0f), m_gravYawOff(0.0f), m_gravPitchOff(0.0f),
 	  m_gravNext(0.0f), m_gravReady(0.0f), m_gravDeadline(0.0f),
@@ -65,6 +65,8 @@ Bot::Bot(edict_t *edict, const char *name, int team, Poseidon *nav)
 	m_moveGoal.Init();
 	m_lastStuckPos.Init();
 	m_gravOldWeapon[0] = '\0';
+	for (int i = 0; i < GRAV_SKIPS; ++i)
+		m_gravSkips[i] = NULL;
 	m_gravProp.edict = NULL;
 	m_gravProp.serial = 0;
 	m_gravProp.center.Init();
@@ -616,6 +618,7 @@ void Bot::Think()
 		case BOT_STATE_ATTACK:       Attack();       break;
 		default:                     StateIdle();    break;
 		}
+		FinishGravGun();
 		break;
 	}
 

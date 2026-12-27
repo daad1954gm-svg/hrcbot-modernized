@@ -18,10 +18,10 @@ struct PropInfo
 	bool held; // Someone is carrying it.
 };
 
-// Picks a prop near eye, in plain view, that is worth throwing.  The prop
-// named by skip is ignored (it failed last time).
-bool FindThrowableProp(const Vector &eye, float maxDist, edict_t *skip,
-                       PropInfo &out);
+// Picks a prop near eye, in plain view, that is worth throwing.  Props
+// listed in skip are ignored (they could not be picked up).
+bool FindThrowableProp(const Vector &eye, float maxDist,
+                       edict_t *const *skip, int skipCount, PropInfo &out);
 
 // Refreshes out.center / mass / held.  False once the prop is gone.
 bool RefreshProp(PropInfo &prop);

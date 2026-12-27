@@ -698,10 +698,15 @@ void GameManager::CmdInfo(const CCommand &args)
 	        g_physics ? "ok" : "MISSING",
 	        g_cvPhysicsBody && g_cvPhysicsBody->GetBool() ? 1 : 0,
 	        m_physicsBodies, BotCount());
-	HRC_MSG("Gravity gun: enabled=%i chance=%i%% pickups=%i throws=%i",
+	int gravOnly = 0;
+	for (int i = 0; i < m_bots.Count(); ++i)
+		if (m_bots.Get(i) && m_bots.Get(i)->IsGravGunOnly())
+			++gravOnly;
+	HRC_MSG("Gravity gun v2: enabled=%i chance=%i%% pickups=%i throws=%i "
+	        "failed=%i gravgun-only bots=%i",
 	        g_cvGravGun && g_cvGravGun->GetBool() ? 1 : 0,
 	        g_cvGravGunChance ? g_cvGravGunChance->GetInt() : 0,
-	        g_gravPickups, g_gravThrows);
+	        g_gravPickups, g_gravThrows, g_gravFails, gravOnly);
 	if (g_globals)
 	{
 		HRC_MSG("tick=%i curtime=%.2f frametime=%.5f", g_globals->tickcount,

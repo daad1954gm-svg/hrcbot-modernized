@@ -27,6 +27,7 @@ struct Candidate
 	void *entity;
 	float dist;
 	bool usable;
+	bool frozen; // Motion is off; some of these wake up when grabbed.
 	bool seen;
 };
 
@@ -57,6 +58,7 @@ static void ReadPhysics(Candidate *list, int count)
 		list[n].info.mass = 0.0f;
 		list[n].info.held = false;
 		list[n].usable = true;
+		list[n].frozen = false;
 		list[n].seen = false;
 	}
 	if (!g_physics)
@@ -83,7 +85,9 @@ static void ReadPhysics(Candidate *list, int count)
 				list[n].info.mass += obj->GetMass();
 				if (flags & PROP_HELD)
 					list[n].info.held = true;
-				if (!obj->IsMoveable() ||
+				if (!obj->IsMotionEnabled())
+					list[n].frozen = true;
+				if (obj->IsStatic() ||
 				    (flags & (PROP_NO_PICKUP | PROP_CONSTRAINED)))
 					list[n].usable = false;
 				break;
@@ -92,8 +96,16 @@ static void ReadPhysics(Candidate *list, int count)
 	}
 }
 
-bool FindThrowableProp(const Vector &eye, float maxDist, edict_t *skip,
-                       PropInfo &out)
+static bool IsSkipped(edict_t *edict, edict_t *const *skip, int skipCount)
+{
+	for (int i = 0; i < skipCount; ++i)
+		if (skip[i] == edict)
+			return true;
+	return false;
+}
+
+bool FindThrowableProp(const Vector &eye, float maxDist,
+                       edict_t *const *skip, int skipCount, PropInfo &out)
 {
 	if (!g_physics || !g_globals || !g_engine)
 		return false;
@@ -103,10 +115,13 @@ bool FindThrowableProp(const Vector &eye, float maxDist, edict_t *skip,
 	for (int i = g_globals->maxClients + 1; i < g_globals->maxEntities; ++i)
 	{
 		edict_t *edict = g_engine->PEntityOfEntIndex(i);
-		if (!edict || edict == skip || edict->IsFree())
+		if (!edict || edict->IsFree())
 			continue;
 		const char *cls = edict->GetClassName();
-		if (!cls || strncmp(cls, "prop_physics", 12) != 0)
+		if (!cls || (strncmp(cls, "prop_physics", 12) != 0 &&
+		             strcmp(cls, "func_physbox") != 0))
+			continue;
+		if (IsSkipped(edict, skip, skipCount))
 			continue;
 		Candidate c;
 		c.entity = EntityOf(edict);
@@ -147,6 +162,8 @@ bool FindThrowableProp(const Vector &eye, float maxDist, edict_t *skip,
 			continue;
 		// Near is good, heavy is good.
 		float score = c.dist - c.info.mass;
+		if (c.frozen)
+			score += 600.0f; // Only when nothing loose is around.
 		if (best < 0 || score < bestScore)
 		{
 			best = n;

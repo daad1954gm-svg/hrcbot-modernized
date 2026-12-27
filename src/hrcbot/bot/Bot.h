@@ -40,6 +40,7 @@ enum GravPhase
 // Totals for hrcbot_info (Bot_gravgun.cpp).
 extern int g_gravPickups;
 extern int g_gravThrows;
+extern int g_gravFails;
 
 // Recovered interface names: IBot / IBotBaseInterface.
 class IBot
@@ -70,6 +71,7 @@ public:
 	virtual void Think();
 	virtual edict_t *GetEdict() const { return m_edict; }
 	virtual bool IsAlive() const;
+	bool IsGravGunOnly() const { return m_gravOnly; }
 	virtual const char *GetName() const { return m_name; }
 	virtual int GetTeam() const { return m_team; }
 
@@ -116,9 +118,10 @@ private:
 	bool ThinkGravGun(float dt);
 	bool StartGravGun();
 	void FetchProp(float dt);
-	void ThrowProp(float dt);
+	bool ThrowProp(float dt);
 	void EndGravGun(bool failed);
 	void PutGravGunAway();
+	void FinishGravGun(); // Adjusts the normal behaviour's command.
 	float AimGravGun(const Vector &point, float step, float yawOff,
 	                 float pitchOff);
 
@@ -161,7 +164,10 @@ private:
 
 	GravPhase m_gravPhase;
 	PropInfo m_gravProp;
-	edict_t *m_gravSkip;
+	enum { GRAV_SKIPS = 8 };
+	edict_t *m_gravSkips[GRAV_SKIPS];
+	int m_gravSkipNext;
+	bool m_gravOnly; // The gravity gun is the only gun this bot has.
 	edict_t *m_gravAimTarget;
 	QAngle m_gravAngles;
 	Vector m_gravAimLast;

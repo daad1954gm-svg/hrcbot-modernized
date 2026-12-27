@@ -19,10 +19,14 @@ namespace hrc
 
 int g_gravPickups = 0;
 int g_gravThrows = 0;
+int g_gravFails = 0;
 
 static const char *GRAVGUN = "weapon_physcannon";
 static const float GRAV_SPEED = 450.0f;
-static const float GRAV_SEARCH_RANGE = 400.0f;
+static const float GRAV_SEARCH_RANGE = 500.0f;
+static const float GRAV_ONLY_SEARCH_RANGE = 1200.0f;
+static const float GRAV_PULL_RANGE = 500.0f;
+static const float GRAV_CARRY_TURN = 5.0f; // Degrees per command.
 static const float GRAV_GRAB_RANGE = 180.0f; // The gun attaches within 250.
 static const float GRAV_MIN_TARGET = 150.0f;
 static const float GRAV_MAX_TARGET = 1000.0f;
@@ -73,39 +77,52 @@ float Bot::AimGravGun(const Vector &point, float step, float yawOff,
 	return yawErr > pitchErr ? yawErr : pitchErr;
 }
 
-// Go back to a normal weapon.  A gun without ammo is refused by the game, so
-// each retry offers the next one.
+// Go back to a normal weapon.  The game ignores a request for a gun the bot
+// does not have, so each call offers the next one.
 void Bot::PutGravGunAway()
 {
-	const char *spawn = g_cvSpawnWeapon ? g_cvSpawnWeapon->GetString() : "smg1";
-	switch (m_gravSwitchTry++ % 5)
+	static const char *const guns[] = { "smg1", "shotgun", "pistol", "357",
+	                                    "ar2", "crossbow" };
+	const int gunCount = (int)(sizeof(guns) / sizeof(guns[0]));
+	int turn = m_gravSwitchTry++ % (gunCount + 2);
+	if (turn == 0 && m_gravOldWeapon[0])
+		ClientCommandSafe(m_edict, "use %s", m_gravOldWeapon);
+	else if (turn <= 1)
+		ClientCommandSafe(m_edict, "use weapon_%s",
+		                  g_cvSpawnWeapon ? g_cvSpawnWeapon->GetString()
+		                                  : "smg1");
+	else
+		ClientCommandSafe(m_edict, "use weapon_%s", guns[turn - 2]);
+
+	float now = g_globals->curtime;
+	m_gravSwitchTime = now + 0.2f;
+	if (m_gravSwitchTry > gunCount + 2)
 	{
-	case 0:
-		if (m_gravOldWeapon[0])
-		{
-			ClientCommandSafe(m_edict, "use %s", m_gravOldWeapon);
-			break;
-		}
-		// fall through
-	case 1: ClientCommandSafe(m_edict, "use weapon_%s", spawn); break;
-	case 2: ClientCommandSafe(m_edict, "use weapon_smg1"); break;
-	case 3: ClientCommandSafe(m_edict, "use weapon_pistol"); break;
-	default:
-		ClientCommandSafe(m_edict, "use weapon_crowbar");
-		ClientCommandSafe(m_edict, "use weapon_stunstick");
-		break;
+		// Offered everything and still holding it: a gravity gun only game.
+		// Keep checking now and then in case a real gun turns up.
+		m_gravOnly = true;
+		m_gravSwitchTime = now + 5.0f;
 	}
-	m_gravSwitchTime = g_globals->curtime + 0.75f;
 }
 
 void Bot::EndGravGun(bool failed)
 {
-	HRandomStream rng((unsigned int)(g_globals->curtime * 100.0f) +
-	                  m_commandNumber);
-	m_gravSkip = failed ? m_gravProp.edict : NULL;
+	float now = g_globals->curtime;
+	HRandomStream rng((unsigned int)(now * 100.0f) + m_commandNumber);
+	if (failed)
+	{
+		++g_gravFails;
+		m_gravSkips[m_gravSkipNext] = m_gravProp.edict;
+		m_gravSkipNext = (m_gravSkipNext + 1) % GRAV_SKIPS;
+	}
 	m_gravPhase = GRAV_NONE;
 	m_cmd.viewangles = m_gravAngles; // Do not snap the view this frame.
-	m_gravNext = g_globals->curtime + rng.RandomFloat(4.0f, 9.0f);
+	if (m_gravOnly)
+	{
+		m_gravNext = now + rng.RandomFloat(0.2f, 0.7f);
+		return;
+	}
+	m_gravNext = now + rng.RandomFloat(4.0f, 9.0f);
 	m_gravSwitchTry = 0;
 	PutGravGunAway();
 }
@@ -115,36 +132,56 @@ bool Bot::StartGravGun()
 	float now = g_globals->curtime;
 	if (m_gravNext > now + 30.0f) // The clock restarted with a new map.
 		m_gravNext = now;
-	if (!m_target || now < m_gravNext)
+	if (now < m_gravNext)
 		return false;
-	m_gravNext = now + 2.0f;
 
-	if (g_cvCrowbarManiacs && g_cvCrowbarManiacs->GetBool())
-		return false;
-	float range = (m_aimPoint - EyePosition()).Length();
-	if (range < GRAV_MIN_TARGET || range > GRAV_MAX_TARGET)
-		return false;
-	HRandomStream rng((unsigned int)(now * 100.0f) + m_commandNumber);
-	float chance = g_cvGravGunChance ? g_cvGravGunChance->GetFloat() : 50.0f;
-	if (rng.RandomFloat(0.0f, 100.0f) >= chance)
-		return false;
-	if (!FindThrowableProp(EyePosition(), GRAV_SEARCH_RANGE, m_gravSkip,
+	float search = GRAV_SEARCH_RANGE;
+	if (m_gravOnly)
+	{
+		// Nothing else to fight with, so arm up before meeting anyone.
+		m_gravNext = now + 0.5f;
+		search = GRAV_ONLY_SEARCH_RANGE;
+	}
+	else
+	{
+		if (!m_target)
+			return false;
+		m_gravNext = now + 2.0f;
+		if (g_cvCrowbarManiacs && g_cvCrowbarManiacs->GetBool())
+			return false;
+		float range = (m_aimPoint - EyePosition()).Length();
+		if (range < GRAV_MIN_TARGET || range > GRAV_MAX_TARGET)
+			return false;
+		HRandomStream rng((unsigned int)(now * 100.0f) + m_commandNumber);
+		float chance = g_cvGravGunChance ? g_cvGravGunChance->GetFloat() : 50.0f;
+		if (rng.RandomFloat(0.0f, 100.0f) >= chance)
+			return false;
+	}
+	if (!FindThrowableProp(EyePosition(), search, m_gravSkips, GRAV_SKIPS,
 	                       m_gravProp))
 	{
-		m_gravSkip = NULL;
+		for (int i = 0; i < GRAV_SKIPS; ++i)
+			m_gravSkips[i] = NULL; // Give the rejects another chance.
 		return false;
 	}
 
 	const char *weapon = m_pi->GetWeaponName();
 	if (weapon && !HoldingGravGun(m_pi))
-		snprintf(m_gravOldWeapon, sizeof(m_gravOldWeapon), "%s", weapon);
+	{
+		bool melee = strcmp(weapon, "weapon_crowbar") == 0 ||
+		             strcmp(weapon, "weapon_stunstick") == 0;
+		snprintf(m_gravOldWeapon, sizeof(m_gravOldWeapon), "%s",
+		         melee ? "" : weapon);
+	}
 	ClientCommandSafe(m_edict, "use %s", GRAVGUN);
 	m_gravMass = m_gravProp.mass;
 	m_gravAngles = QAngle(0.0f, m_pi->GetAbsAngles().y, 0.0f);
 	m_cmd.viewangles = m_gravAngles;
 	m_gravGrabbing = false;
 	m_gravThrowing = false;
-	m_gravDeadline = now + 4.0f;
+	float dist = (m_gravProp.center - EyePosition()).Length();
+	m_gravReady = now + 1.0f; // The gun must be out by then.
+	m_gravDeadline = now + 2.5f + dist / 120.0f;
 	m_gravPhase = GRAV_FETCH;
 	return true;
 }
@@ -152,6 +189,12 @@ bool Bot::StartGravGun()
 void Bot::FetchProp(float dt)
 {
 	float now = g_globals->curtime;
+	if (!HoldingGravGun(m_pi) && now > m_gravReady)
+	{
+		EndGravGun(false); // This bot was not given a gravity gun.
+		m_gravNext = now + 20.0f;
+		return;
+	}
 	if (!RefreshProp(m_gravProp) || now > m_gravDeadline)
 	{
 		EndGravGun(true);
@@ -162,7 +205,7 @@ void Bot::FetchProp(float dt)
 	{
 		if (!m_gravGrabbing || dist > 300.0f)
 		{
-			EndGravGun(true); // Somebody else got there first.
+			EndGravGun(false); // Somebody else got there first.
 			return;
 		}
 		HRandomStream rng((unsigned int)(now * 100.0f) + m_commandNumber);
@@ -174,7 +217,7 @@ void Bot::FetchProp(float dt)
 		m_gravYawOff = rng.RandomFloat(-spread, spread);
 		m_gravPitchOff = rng.RandomFloat(-spread, spread) * 0.5f;
 		m_gravReady = now + 0.6f;
-		m_gravDeadline = now + 5.0f;
+		m_gravDeadline = now + (m_gravOnly ? 30.0f : 5.0f);
 		m_gravAimTarget = NULL;
 		m_gravPhase = GRAV_HOLD;
 		++g_gravPickups;
@@ -184,7 +227,7 @@ void Bot::FetchProp(float dt)
 	float err = AimGravGun(m_gravProp.center, 12.0f, 0.0f, 0.0f);
 	if (dist > GRAV_GRAB_RANGE)
 		MoveToward(m_gravProp.center, dt);
-	if (err < 5.0f && HoldingGravGun(m_pi))
+	if (err < 5.0f && dist < GRAV_PULL_RANGE && HoldingGravGun(m_pi))
 	{
 		// Out of reach this pulls the prop closer, in reach it grabs it.
 		m_cmd.buttons |= IN_ATTACK2;
@@ -192,7 +235,9 @@ void Bot::FetchProp(float dt)
 	}
 }
 
-void Bot::ThrowProp(float dt)
+// Returns false when the bot has nobody to throw at and should roam with the
+// prop in hand instead.
+bool Bot::ThrowProp(float dt)
 {
 	float now = g_globals->curtime;
 	bool exists = RefreshProp(m_gravProp);
@@ -201,25 +246,24 @@ void Bot::ThrowProp(float dt)
 		if (m_gravThrowing)
 			++g_gravThrows;
 		EndGravGun(false);
-		return;
+		return true;
 	}
 	if (now > m_gravDeadline + 2.0f)
 	{
 		EndGravGun(true);
-		return;
+		return true;
 	}
 	if (now > m_gravDeadline)
 	{
-		// Nobody to throw it at.  Let go so the bot can use its gun again.
+		// Took too long.  Let go and start over.
 		m_cmd.viewangles = m_gravAngles;
 		m_cmd.buttons |= IN_ATTACK;
-		return;
+		return true;
 	}
 	if (!m_target)
 	{
 		m_gravAimTarget = NULL;
-		m_cmd.viewangles = m_gravAngles;
-		return;
+		return false;
 	}
 
 	// Track how fast the target moves so the throw can lead it.
@@ -228,6 +272,7 @@ void Bot::ThrowProp(float dt)
 	{
 		m_gravAimTarget = m_target;
 		m_gravAimVel.Init();
+		m_gravDeadline = now + 6.0f;
 	}
 	else
 	{
@@ -245,7 +290,8 @@ void Bot::ThrowProp(float dt)
 	point.z += 0.5f * GRAV_WORLD_GRAVITY * flight * flight - 12.0f;
 
 	// Turning too fast shakes the prop loose.
-	float err = AimGravGun(point, 5.0f, m_gravYawOff, m_gravPitchOff);
+	float err = AimGravGun(point, GRAV_CARRY_TURN, m_gravYawOff,
+	                       m_gravPitchOff);
 	if (range > 500.0f)
 	{
 		MoveToward(m_aimPoint, dt);
@@ -260,6 +306,7 @@ void Bot::ThrowProp(float dt)
 		m_cmd.buttons |= IN_ATTACK;
 		m_gravThrowing = true;
 	}
+	return true;
 }
 
 // Returns true when the gravity gun is in charge of this frame's command.
@@ -268,6 +315,7 @@ bool Bot::ThinkGravGun(float dt)
 	if (!g_globals || !IsAlive())
 	{
 		m_gravPhase = GRAV_NONE;
+		m_gravSwitchTry = 0;
 		return false;
 	}
 	bool enabled = g_cvGravGun && g_cvGravGun->GetBool();
@@ -275,15 +323,21 @@ bool Bot::ThinkGravGun(float dt)
 	{
 		if (!enabled)
 			return false;
-		if (StartGravGun())
-			return true;
-		// Never fight on with the gravity gun in hand.
 		float now = g_globals->curtime;
-		if (m_gravSwitchTime > now + 5.0f)
+		if (m_gravSwitchTime > now + 10.0f)
 			m_gravSwitchTime = now;
-		if (now >= m_gravSwitchTime && HoldingGravGun(m_pi))
-			PutGravGunAway();
-		return false;
+		if (HoldingGravGun(m_pi))
+		{
+			// Never fight on with the gravity gun if there is a real gun.
+			if (now >= m_gravSwitchTime)
+				PutGravGunAway();
+		}
+		else
+		{
+			m_gravOnly = false;
+			m_gravSwitchTry = 0;
+		}
+		return StartGravGun();
 	}
 	if (!enabled)
 	{
@@ -291,10 +345,36 @@ bool Bot::ThinkGravGun(float dt)
 		return false;
 	}
 	if (m_gravPhase == GRAV_FETCH)
+	{
 		FetchProp(dt);
-	else
-		ThrowProp(dt);
-	return true;
+		return true;
+	}
+	return ThrowProp(dt);
+}
+
+// Runs after the normal behaviour has filled in the command.
+void Bot::FinishGravGun()
+{
+	if (!HoldingGravGun(m_pi) || !g_cvGravGun || !g_cvGravGun->GetBool())
+		return;
+	// The normal attack only knows guns; here it would throw the prop away or
+	// click on nothing.
+	m_cmd.buttons &= ~IN_ATTACK;
+	if (m_gravPhase != GRAV_HOLD)
+		return;
+
+	// Carrying a prop: walk where the bot wanted to go, but turn gently.
+	float from = m_cmd.viewangles.y * 3.14159265f / 180.0f;
+	m_gravAngles.y = WrapAngle(ApproachAngle(m_cmd.viewangles.y,
+	                                         m_gravAngles.y, GRAV_CARRY_TURN));
+	m_gravAngles.x = ApproachAngle(0.0f, m_gravAngles.x, GRAV_CARRY_TURN);
+	m_gravAngles.z = 0.0f;
+	float to = m_gravAngles.y * 3.14159265f / 180.0f;
+	float worldX = cosf(from) * m_cmd.forwardmove + sinf(from) * m_cmd.sidemove;
+	float worldY = sinf(from) * m_cmd.forwardmove - cosf(from) * m_cmd.sidemove;
+	m_cmd.forwardmove = cosf(to) * worldX + sinf(to) * worldY;
+	m_cmd.sidemove = sinf(to) * worldX - cosf(to) * worldY;
+	m_cmd.viewangles = m_gravAngles;
 }
 
 } // namespace hrc
