@@ -121,6 +121,7 @@ private:
 	bool ThrowProp(float dt);
 	void EndGravGun(bool failed);
 	void PutGravGunAway();
+	void WatchSpawnWeapon(bool justSpawned);
 	void FinishGravGun(); // Adjusts the normal behaviour's command.
 	float AimGravGun(const Vector &point, float step, float yawOff,
 	                 float pitchOff);
@@ -183,6 +184,8 @@ private:
 	bool m_gravGrabbing;
 	bool m_gravThrowing;
 	char m_gravOldWeapon[64];
+	char m_spawnWeapon[64]; // What the server handed out this life.
+	float m_spawnWeaponTime; // Still settling until then; 0 once known.
 };
 
 } // namespace hrc

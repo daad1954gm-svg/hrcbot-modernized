@@ -80,7 +80,7 @@ hrcbot_preferredcount 6
 hrcbot_minplayers 0
 hrcbot_maxplayers 10
 hrcbot_handicap 50
-hrcbot_player_spawnweapon smg1
+hrcbot_player_spawnweapon auto
 hrcbot_statusmsgs 1
 ```
 
@@ -102,7 +102,7 @@ Defaults match the original 1.3.4 where confirmed.
 | `hrcbot_autobalancebots` | `1` | 0 disables automatic population; use `hrcbot_add/kick` manually. |
 | `hrcbot_waitforplayers` | `0` | Bots only added after the first human connects. |
 | `hrcbot_freezeifnoplayers` | `0` | Drop bots when the last human leaves. |
-| `hrcbot_player_spawnweapon` | `smg1` | `smg1 pistol 357 crossbow shotgun ar2 frag rpg`. |
+| `hrcbot_player_spawnweapon` | `auto` | `auto` keeps the weapon the server hands out; or force `smg1 pistol 357 crossbow shotgun ar2 frag rpg`. |
 | `hrcbot_handicap` | `65` | Aim skill penalty (higher = weaker bots; 0 = no handicap). |
 | `hrcbot_mute` | `0` | Mute bots' chatter. |
 | `hrcbot_spawnprotectiontime` | `1800` | Leave spawned players alone (1/60 s units). |

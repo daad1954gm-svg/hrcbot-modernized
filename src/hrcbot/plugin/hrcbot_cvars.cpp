@@ -1,5 +1,6 @@
 // hrcbot_cvars.cpp - convar registration, values recovered from 1.3.4.
 #include "hrcbot_cvars.h"
+#include <string.h>
 
 namespace hrc
 {
@@ -73,8 +74,9 @@ static const CvarSpec s_specs[] =
 	{ "hrcbot_freezeifnoplayers", "0", A,
 	  "When the last human player leaves the game, the bots are disabled.",
 	  &g_cvFreezeIfNoPlayers },
-	{ "hrcbot_player_spawnweapon", "smg1", A,
-	  "ie: smg1 pistol 357 crossbow shotgun ar2 frag rpg", &g_cvSpawnWeapon },
+	{ "hrcbot_player_spawnweapon", "auto", A,
+	  "auto = keep the weapon the server gives each player (such as a weapon "
+	  "manager's default). Or force one: smg1 pistol 357 crossbow shotgun ar2 frag rpg", &g_cvSpawnWeapon },
 	{ "hrcbot_handicap", "65", A,
 	  "Set this to 0 for a very strong bot. Set a higher integer for your "
 	  "little sister (100).", &g_cvHandicap },
@@ -132,6 +134,14 @@ static const CvarSpec s_specs[] =
 	  "How often a bot goes for a nearby prop when it sees an enemy, from 0 "
 	  "(never) to 100 (whenever it can)", &g_cvGravGunChance },
 };
+
+const char *ForcedSpawnWeapon()
+{
+	const char *w = g_cvSpawnWeapon ? g_cvSpawnWeapon->GetString() : "";
+	if (!w || !*w || strcmp(w, "auto") == 0)
+		return NULL;
+	return w;
+}
 
 void RegisterConvars(IConCommandBaseAccessor *accessor)
 {

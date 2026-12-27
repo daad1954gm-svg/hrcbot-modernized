@@ -77,6 +77,35 @@ float Bot::AimGravGun(const Vector &point, float step, float yawOff,
 	return yawErr > pitchErr ? yawErr : pitchErr;
 }
 
+// Weapon managers replace a player's guns a moment after the spawn.  Leave the
+// bot's weapon alone until that has settled, then remember what it was given.
+void Bot::WatchSpawnWeapon(bool justSpawned)
+{
+	if (!g_globals)
+		return;
+	float now = g_globals->curtime;
+	if (justSpawned)
+	{
+		m_spawnWeapon[0] = '\0';
+		m_gravOldWeapon[0] = '\0';
+		m_spawnWeaponTime = now + 0.6f;
+	}
+	if (m_spawnWeaponTime <= 0.0f || !IsAlive())
+		return;
+	if (now < m_spawnWeaponTime && m_spawnWeaponTime < now + 5.0f)
+		return;
+	m_spawnWeaponTime = 0.0f;
+	const char *forced = ForcedSpawnWeapon();
+	if (forced)
+	{
+		ClientCommandSafe(m_edict, "use weapon_%s", forced);
+		return;
+	}
+	const char *given = m_pi->GetWeaponName();
+	if (given && strcmp(given, GRAVGUN) != 0)
+		snprintf(m_spawnWeapon, sizeof(m_spawnWeapon), "%s", given);
+}
+
 // Go back to a normal weapon.  The game ignores a request for a gun the bot
 // does not have, so each call offers the next one.
 void Bot::PutGravGunAway()
@@ -88,9 +117,13 @@ void Bot::PutGravGunAway()
 	if (turn == 0 && m_gravOldWeapon[0])
 		ClientCommandSafe(m_edict, "use %s", m_gravOldWeapon);
 	else if (turn <= 1)
-		ClientCommandSafe(m_edict, "use weapon_%s",
-		                  g_cvSpawnWeapon ? g_cvSpawnWeapon->GetString()
-		                                  : "smg1");
+	{
+		const char *forced = ForcedSpawnWeapon();
+		if (forced)
+			ClientCommandSafe(m_edict, "use weapon_%s", forced);
+		else if (m_spawnWeapon[0])
+			ClientCommandSafe(m_edict, "use %s", m_spawnWeapon);
+	}
 	else
 		ClientCommandSafe(m_edict, "use weapon_%s", guns[turn - 2]);
 
@@ -321,7 +354,7 @@ bool Bot::ThinkGravGun(float dt)
 	bool enabled = g_cvGravGun && g_cvGravGun->GetBool();
 	if (m_gravPhase == GRAV_NONE)
 	{
-		if (!enabled)
+		if (!enabled || m_spawnWeaponTime > 0.0f)
 			return false;
 		float now = g_globals->curtime;
 		if (m_gravSwitchTime > now + 10.0f)

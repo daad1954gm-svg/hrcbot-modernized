@@ -58,13 +58,15 @@ Bot::Bot(edict_t *edict, const char *name, int team, Poseidon *nav)
 	  m_gravMass(0.0f), m_gravYawOff(0.0f), m_gravPitchOff(0.0f),
 	  m_gravNext(0.0f), m_gravReady(0.0f), m_gravDeadline(0.0f),
 	  m_gravSwitchTime(0.0f), m_gravSwitchTry(0), m_gravGrabbing(false),
-	  m_gravThrowing(false)
+	  m_gravThrowing(false),
+	  m_spawnWeaponTime(0.0f)
 {
 	snprintf(m_name, sizeof(m_name), "%s", name ? name : "Bot");
 	m_aimPoint.Init();
 	m_moveGoal.Init();
 	m_lastStuckPos.Init();
 	m_gravOldWeapon[0] = '\0';
+	m_spawnWeapon[0] = '\0';
 	for (int i = 0; i < GRAV_SKIPS; ++i)
 		m_gravSkips[i] = NULL;
 	m_gravProp.edict = NULL;
@@ -290,10 +292,7 @@ void Bot::StateSpawning()
 		ClientCommandSafe(m_edict, "joingame");
 	if (IsAlive())
 	{
-		// Pick the configured loadout / starting weapon.
-		const char *w = g_cvSpawnWeapon ? g_cvSpawnWeapon->GetString()
-		                               : "smg1";
-		ClientCommandSafe(m_edict, "use weapon_%s", w);
+		// The starting weapon is handled by WatchSpawnWeapon().
 		m_state = BOT_STATE_IDLE;
 		m_stateTimer = 0.0f;
 	}
@@ -586,6 +585,7 @@ void Bot::Think()
 		// spends several frames in the death/observer camera.
 		HRC_MSG("bot '%s' died", m_name);
 	}
+	WatchSpawnWeapon(aliveNow && !m_wasAlive);
 	m_wasAlive = aliveNow;
 
 	m_cmd.Reset();

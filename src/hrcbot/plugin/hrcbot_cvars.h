@@ -22,6 +22,8 @@ extern ConVar *g_cvAutoBalance;
 extern ConVar *g_cvWaitForPlayers;
 extern ConVar *g_cvFreezeIfNoPlayers;
 extern ConVar *g_cvSpawnWeapon;
+// The weapon to force on spawn, or NULL to keep what the server hands out.
+const char *ForcedSpawnWeapon();
 extern ConVar *g_cvHandicap;
 extern ConVar *g_cvMute;
 extern ConVar *g_cvSpawnProtectionTime;

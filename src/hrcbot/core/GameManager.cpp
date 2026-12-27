@@ -402,8 +402,10 @@ Bot *GameManager::AddBot(int team, const char *forcedName)
 	// spawn weapon, and preselect the configured starting weapon.
 	if (g_engine)
 	{
-		const char *w = g_cvSpawnWeapon ? g_cvSpawnWeapon->GetString()
-		                                : "smg1";
+		// Only a fallback in "auto": a weapon manager overrides it on spawn.
+		const char *w = ForcedSpawnWeapon();
+		if (!w)
+			w = "smg1";
 		char defW[32];
 		snprintf(defW, sizeof(defW), "weapon_%s", w);
 		g_engine->SetFakeClientConVarValue(edict, "cl_autowepswitch", "0");
