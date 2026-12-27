@@ -11,6 +11,7 @@
 #include <mathlib/vector.h>
 #include <game/server/iplayerinfo.h>
 #include "core/PropFinder.h"
+#include "map/Poseidon.h"
 
 namespace hrc
 {
@@ -130,6 +131,7 @@ private:
 	void AimAt(const Vector &point, float dt);
 	void MoveToward(const Vector &point, float dt);
 	void EmitCommand();
+	float StrafeDir(); // -1 or 1, changing at uneven intervals.
 	Vector EyePosition() const;
 	bool RefreshInfo();
 
@@ -137,6 +139,8 @@ private:
 	IPlayerInfo *m_pi;
 	class IBotController *m_controller;
 	Poseidon *m_nav;
+	Route m_route;
+	QAngle m_view; // Where the bot looked last frame.
 	char m_name[64];
 	int m_team;
 	BotState m_state;
@@ -147,7 +151,14 @@ private:
 	float m_stateTimer;
 	float m_retargetTimer;
 	float m_respawnTimer;
-	float m_jumpTimer;
+	float m_moveCheckNext;
+	Vector m_moveCheckPos;
+	float m_strafeDir;
+	float m_strafeUntil;
+	bool m_closingIn;
+	bool m_backingOff;
+	bool m_targetVisible;
+	float m_targetSeen;
 	float m_wanderTimer;
 	float m_wanderYaw;
 	float m_stuckTimer;

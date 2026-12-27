@@ -702,6 +702,7 @@ void GameManager::CmdInfo(const CCommand &args)
 	        g_physics ? "ok" : "MISSING",
 	        g_cvPhysicsBody && g_cvPhysicsBody->GetBool() ? 1 : 0,
 	        m_physicsBodies, BotCount());
+	HRC_MSG("Movement: smooth (own route per bot)");
 	HRC_MSG("Spawn protection: plugin=%s respect=%i protected players=%i",
 	        SpawnProtectionPluginFound() ? "found" : "not found",
 	        g_cvRespectSpawnProtection &&

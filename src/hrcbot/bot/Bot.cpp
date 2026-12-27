@@ -50,7 +50,7 @@ Bot::Bot(edict_t *edict, const char *name, int team, Poseidon *nav)
 	: m_edict(edict), m_pi(NULL), m_controller(NULL), m_nav(nav),
 	  m_team(team), m_state(BOT_STATE_CONNECTING), m_commandNumber(0),
 	  m_nextThink(0.0f), m_stateTimer(0.0f), m_retargetTimer(0.0f),
-	  m_respawnTimer(0.0f), m_jumpTimer(0.0f), m_wanderTimer(0.0f),
+	  m_respawnTimer(0.0f), m_wanderTimer(0.0f),
 	  m_wanderYaw(0.0f), m_stuckTimer(0.0f), m_stuckCount(0), m_target(NULL),
 	  m_hasMoveGoal(false), m_warnedNoDrive(false), m_wasAlive(false),
 	  m_driveWait(0.0f), m_bodyOrigin(0, 0, 0), m_hasBodyOrigin(false),
@@ -66,6 +66,15 @@ Bot::Bot(edict_t *edict, const char *name, int team, Poseidon *nav)
 	m_aimPoint.Init();
 	m_moveGoal.Init();
 	m_lastStuckPos.Init();
+	m_view = QAngle(0.0f, 0.0f, 0.0f);
+	m_moveCheckNext = 0.0f;
+	m_moveCheckPos.Init();
+	m_strafeDir = 1.0f;
+	m_strafeUntil = 0.0f;
+	m_closingIn = false;
+	m_backingOff = false;
+	m_targetVisible = false;
+	m_targetSeen = 0.0f;
 	m_gravOldWeapon[0] = '\0';
 	m_spawnWeapon[0] = '\0';
 	for (int i = 0; i < GRAV_SKIPS; ++i)
@@ -143,6 +152,7 @@ void Bot::EmitCommand()
 	m_cmd.command_number = m_commandNumber;
 	m_cmd.tick_count = g_globals ? g_globals->tickcount : m_commandNumber;
 	m_cmd.random_seed = m_commandNumber;
+	m_view = m_cmd.viewangles;
 	m_controller->RunPlayerMove(&m_cmd);
 }
 
@@ -161,22 +171,38 @@ void Bot::AimAt(const Vector &point, float dt)
 	target.x = -RAD2DEG(asin(d.z / dist));
 	target.z = 0.0f;
 
-	QAngle cur = m_pi->GetAbsAngles();
-	// Handicap widens the reaction cone and lowers turn speed.  One RunPlayerMove
-	// is injected per server command, so turn a fixed number of degrees per
-	// command rather than integrating by g_globals->frametime (whose units are
-	// not reliable across the 64-bit engine's frame hooks).
+	// Continue from last frame's view.  The player entity's own angles cannot be
+	// used: the game keeps their pitch at zero.
+	QAngle cur = m_view;
+	// Handicap lowers the turn speed.  One command runs per server tick, so
+	// turn a number of degrees per command.
 	float handicap = g_cvHandicap ? (float)g_cvHandicap->GetInt() : 0.0f;
-	float step = 12.0f - handicap * 0.06f; // degrees per command
+	float step = 12.0f - handicap * 0.06f;
 	if (step < 3.0f)
 		step = 3.0f;
 	if (step > 12.0f)
 		step = 12.0f;
 
-	cur.y = ApproachAngle(target.y, cur.y, step);
-	cur.x = ApproachAngle(target.x, cur.x, step);
+	// Ease into the final angle instead of stopping dead on it.
+	float yawStep = fabs(WrapAngle(target.y - cur.y)) * 0.5f + 0.1f;
+	float pitchStep = fabs(WrapAngle(target.x - cur.x)) * 0.5f + 0.1f;
+	cur.y = WrapAngle(ApproachAngle(target.y, cur.y,
+	                                yawStep < step ? yawStep : step));
+	cur.x = ApproachAngle(target.x, cur.x, pitchStep < step ? pitchStep : step);
 	cur.z = 0.0f;
 	m_cmd.viewangles = cur;
+}
+
+float Bot::StrafeDir()
+{
+	float now = g_globals->curtime;
+	if (now >= m_strafeUntil || m_strafeUntil > now + 5.0f)
+	{
+		HRandomStream rng((unsigned int)(now * 100.0f) + m_commandNumber * 7919u);
+		m_strafeDir = rng.RandomChance(0.5f) ? 1.0f : -1.0f;
+		m_strafeUntil = now + rng.RandomFloat(0.8f, 2.2f);
+	}
+	return m_strafeDir;
 }
 
 void Bot::MoveToward(const Vector &point, float dt)
@@ -200,15 +226,18 @@ void Bot::MoveToward(const Vector &point, float dt)
 	float dotF = forward.x * to.x + forward.y * to.y;
 	float dotR = forward.y * to.x - forward.x * to.y;
 
-	m_cmd.forwardmove = BOT_MAX_SPEED * (dotF > 0.0f ? dotF : 0.0f);
+	m_cmd.forwardmove = BOT_MAX_SPEED * dotF;
 	m_cmd.sidemove = BOT_MAX_SPEED * dotR;
 
-	// Hop over small obstacles periodically.
-	m_jumpTimer -= dt;
-	if (m_jumpTimer <= 0.0f)
+	// Jump only when something is in the way.
+	float now = g_globals ? g_globals->curtime : 0.0f;
+	if (now >= m_moveCheckNext || m_moveCheckNext > now + 1.0f)
 	{
-		m_cmd.buttons |= IN_JUMP;
-		m_jumpTimer = 0.6f;
+		bool steady = now - m_moveCheckNext < 0.2f && m_moveCheckNext <= now;
+		if (steady && (origin - m_moveCheckPos).Length2D() < 20.0f)
+			m_cmd.buttons |= IN_JUMP;
+		m_moveCheckPos = origin;
+		m_moveCheckNext = now + 0.3f;
 	}
 }
 
@@ -246,6 +275,8 @@ void Bot::ChooseTarget()
 			bestDist = d;
 			m_target = ent;
 			m_aimPoint = pe;
+			m_targetVisible = true;
+			m_targetSeen = g_globals->curtime;
 		}
 	}
 }
@@ -255,18 +286,28 @@ void Bot::DetectPlayers()
 	m_retargetTimer -= g_globals ? g_globals->frametime : 0.016f;
 	if (m_target)
 	{
+		float now = g_globals ? g_globals->curtime : 0.0f;
 		IPlayerInfo *pi = g_playerInfoManager->GetPlayerInfo(m_target);
-		Vector eye = EyePosition();
-		if (!pi || pi->IsDead() || IsSpawnProtected(m_target) ||
-		    !BotCanSee::CanSeePlayer(m_edict, eye, m_target,
-		                            BOT_ATTACK_RANGE))
+		if (!pi || pi->IsDead() || !pi->IsConnected() ||
+		    IsSpawnProtected(m_target))
 		{
 			m_target = NULL;
 		}
-		else
+		else if (BotCanSee::CanSeePlayer(m_edict, EyePosition(), m_target,
+		                                 BOT_ATTACK_RANGE))
 		{
+			m_targetVisible = true;
+			m_targetSeen = now;
 			m_aimPoint = pi->GetAbsOrigin();
 			m_aimPoint.z += BOT_EYE_HEIGHT * 0.85f;
+		}
+		else
+		{
+			// Remember a target that slips behind cover for a moment, or the
+			// bot would switch between fighting and walking on every glimpse.
+			m_targetVisible = false;
+			if (now - m_targetSeen > 0.5f || m_targetSeen > now)
+				m_target = NULL;
 		}
 	}
 	if (!m_target && m_retargetTimer <= 0.0f)
@@ -388,9 +429,14 @@ void Bot::GoTo()
 	float dt = g_globals ? g_globals->frametime : 0.016f;
 	Vector origin = m_pi->GetAbsOrigin();
 	Vector wp;
-	if (m_nav && m_nav->NextWaypoint(origin, m_moveGoal, wp))
+	if (m_nav && m_nav->NextWaypoint(m_route, origin, m_moveGoal, wp))
 	{
-		AimAt(Vector(wp.x, wp.y, origin.z + 48.0f), dt);
+		// Look down the route rather than at the next node, which is close
+		// enough to swing the view wildly in passing.
+		Vector look;
+		if (m_nav->LookAhead(m_route, origin, 200.0f, look) &&
+		    (look - origin).Length2D() > 64.0f)
+			AimAt(Vector(look.x, look.y, look.z + BOT_EYE_HEIGHT), dt);
 		MoveToward(wp, dt);
 
 		// Stuck detection: if the bot barely translates over successive
@@ -407,8 +453,7 @@ void Bot::GoTo()
 				{
 					m_stuckCount = 0;
 					m_hasMoveGoal = false;
-					if (m_nav)
-						m_nav->Invalidate();
+					m_route.Clear();
 					HRandomStream rng((unsigned int)(g_globals->curtime * 100.0f)
 					                  + m_commandNumber);
 					m_wanderYaw = rng.RandomFloat(-180.0f, 180.0f);
@@ -429,6 +474,7 @@ void Bot::GoTo()
 		m_cmd.forwardmove = 0.0f;
 		m_cmd.sidemove = 0.0f;
 		m_hasMoveGoal = false;
+		m_route.Clear();
 		m_state = BOT_STATE_IDLE;
 	}
 }
@@ -456,7 +502,8 @@ void Bot::Hunt()
 			return;
 		}
 	}
-	m_state = BOT_STATE_GOTO;
+	m_route.Clear(); // The fight moved the bot; plan again from here.
+	m_state = m_hasMoveGoal ? BOT_STATE_GOTO : BOT_STATE_PREPARE_TRIP;
 }
 
 void Bot::Attack()
@@ -485,15 +532,24 @@ void Bot::Attack()
 	Vector flat = m_aimPoint - myOrigin;
 	flat.z = 0.0f;
 	float hd = flat.Length();
-	if (hd > 420.0f)
+	// Separate start and stop distances, so that a bot on the edge does not
+	// flip between the two on every frame.
+	if (hd > 480.0f)
+		m_closingIn = true;
+	else if (hd < 380.0f)
+		m_closingIn = false;
+	if (hd < 150.0f)
+		m_backingOff = true;
+	else if (hd > 220.0f)
+		m_backingOff = false;
+	if (m_closingIn)
 	{
 		MoveToward(m_aimPoint, dt);
 	}
 	else
 	{
-		m_cmd.forwardmove = (hd < 160.0f) ? -BOT_MAX_SPEED * 0.6f : 0.0f;
-		float dir = (fmodf(g_globals->curtime, 2.0f) < 1.0f) ? 1.0f : -1.0f;
-		m_cmd.sidemove = BOT_MAX_SPEED * 0.55f * dir;
+		m_cmd.forwardmove = m_backingOff ? -BOT_MAX_SPEED * 0.6f : 0.0f;
+		m_cmd.sidemove = BOT_MAX_SPEED * 0.55f * StrafeDir();
 	}
 
 	// Fire only when roughly facing the target; handicap lowers accuracy.
@@ -506,7 +562,7 @@ void Bot::Attack()
 	float pitchErr = fabs(WrapAngle(pitch - cur.x));
 	float handicap = g_cvHandicap ? (float)g_cvHandicap->GetInt() : 0.0f;
 	float tolerance = 8.0f + handicap * 0.25f;
-	if (yawErr < tolerance && pitchErr < tolerance + 12.0f)
+	if (m_targetVisible && yawErr < tolerance && pitchErr < tolerance + 12.0f)
 		m_cmd.buttons |= IN_ATTACK;
 	else
 		m_cmd.buttons &= ~IN_ATTACK;
@@ -544,8 +600,7 @@ void Bot::HandleEvents()
 			m_target = NULL;
 			m_hasMoveGoal = false;
 			m_stuckCount = 0;
-			if (m_nav)
-				m_nav->Invalidate();
+			m_route.Clear();
 		}
 	}
 }
@@ -589,9 +644,17 @@ void Bot::Think()
 		HRC_MSG("bot '%s' died", m_name);
 	}
 	WatchSpawnWeapon(aliveNow && !m_wasAlive);
+	if (aliveNow && !m_wasAlive)
+	{
+		m_view = QAngle(0.0f, m_pi->GetAbsAngles().y, 0.0f);
+		m_route.Clear();
+	}
 	m_wasAlive = aliveNow;
 
+	// Keep looking the same way unless this frame aims elsewhere; a blank
+	// command would snap the view to north.
 	m_cmd.Reset();
+	m_cmd.viewangles = m_view;
 
 	switch (m_state)
 	{

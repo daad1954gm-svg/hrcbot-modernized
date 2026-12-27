@@ -149,6 +149,7 @@ void Bot::EndGravGun(bool failed)
 		m_gravSkipNext = (m_gravSkipNext + 1) % GRAV_SKIPS;
 	}
 	m_gravPhase = GRAV_NONE;
+	m_route.Clear();
 	m_cmd.viewangles = m_gravAngles; // Do not snap the view this frame.
 	if (m_gravOnly)
 	{
@@ -208,7 +209,7 @@ bool Bot::StartGravGun()
 	}
 	ClientCommandSafe(m_edict, "use %s", GRAVGUN);
 	m_gravMass = m_gravProp.mass;
-	m_gravAngles = QAngle(0.0f, m_pi->GetAbsAngles().y, 0.0f);
+	m_gravAngles = m_view;
 	m_cmd.viewangles = m_gravAngles;
 	m_gravGrabbing = false;
 	m_gravThrowing = false;
@@ -331,10 +332,9 @@ bool Bot::ThrowProp(float dt)
 	}
 	else
 	{
-		float dir = (fmodf(now, 2.0f) < 1.0f) ? 1.0f : -1.0f;
-		m_cmd.sidemove = GRAV_SPEED * 0.4f * dir;
+		m_cmd.sidemove = GRAV_SPEED * 0.4f * StrafeDir();
 	}
-	if (now >= m_gravReady && err < 3.0f && range <= GRAV_MAX_TARGET)
+	if (m_targetVisible && now >= m_gravReady && err < 3.0f && range <= GRAV_MAX_TARGET)
 	{
 		m_cmd.buttons |= IN_ATTACK;
 		m_gravThrowing = true;

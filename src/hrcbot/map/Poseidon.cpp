@@ -12,9 +12,8 @@ namespace hrc
 static const float kInfinity = 1e18f;
 
 Poseidon::Poseidon(Network *network)
-	: m_network(network), m_cursor(0), m_adj(NULL), m_adjNodes(0)
+	: m_network(network), m_version(0), m_adj(NULL), m_adjNodes(0)
 {
-	m_lastGoal.Init();
 }
 
 Poseidon::~Poseidon()
@@ -75,9 +74,7 @@ void Poseidon::EnsureAdjacency()
 
 void Poseidon::Invalidate()
 {
-	m_cachedPath.Clear();
-	m_cursor = 0;
-	m_lastGoal.Init();
+	++m_version;
 }
 
 bool Poseidon::AStar(int startNode, int goalNode, TList<int> &path)
@@ -192,39 +189,62 @@ bool Poseidon::FindPath(const Vector &start, const Vector &goal,
 	return AStar(sn->Id(), gn->Id(), path);
 }
 
-bool Poseidon::NextWaypoint(const Vector &from, const Vector &goal,
-                            Vector &waypoint)
+bool Poseidon::NextWaypoint(Route &route, const Vector &from,
+                            const Vector &goal, Vector &waypoint)
 {
-	// Recompute if the goal moved significantly or there is no path.
-	if (m_cachedPath.IsEmpty() ||
-	    (m_lastGoal - goal).LengthSqr() > 128.0f * 128.0f)
+	// Replan if the goal moved significantly, the map graph changed or there
+	// is no route yet.
+	if (route.nodes.IsEmpty() || route.version != m_version ||
+	    (route.goal - goal).LengthSqr() > 128.0f * 128.0f)
 	{
-		m_lastGoal = goal;
-		m_cachedPath.Clear();
-		if (!FindPath(from, goal, m_cachedPath))
+		route.Clear();
+		route.goal = goal;
+		route.version = m_version;
+		if (!FindPath(from, goal, route.nodes))
 			return false;
-		m_cursor = 0;
+		// The nearest node may lie behind the mover.  Do not walk back to it
+		// when the second node is already closer than that detour.
+		if (route.nodes.Count() >= 2)
+		{
+			Node *first = m_network->GetNode(route.nodes[0]);
+			Node *second = m_network->GetNode(route.nodes[1]);
+			if (first && second &&
+			    (second->Origin() - from).Length2D() <
+			        (second->Origin() - first->Origin()).Length2D())
+				route.cursor = 1;
+		}
 	}
 
 	// Advance the cursor when close to the current waypoint.
-	while (m_cursor < m_cachedPath.Count())
+	while (route.cursor < route.nodes.Count())
 	{
-		Node *n = m_network->GetNode(m_cachedPath[m_cursor]);
-		if (!n)
+		Node *n = m_network->GetNode(route.nodes[route.cursor]);
+		if (!n || (n->Origin() - from).Length2D() < 28.0f)
 		{
-			++m_cursor;
-			continue;
-		}
-		Vector horiz(n->Origin().x, n->Origin().y, from.z);
-		if ((horiz - from).Length2D() < 28.0f)
-		{
-			++m_cursor;
+			++route.cursor;
 			continue;
 		}
 		waypoint = n->Origin();
 		return true;
 	}
 	return false;
+}
+
+bool Poseidon::LookAhead(const Route &route, const Vector &from, float dist,
+                         Vector &point) const
+{
+	bool found = false;
+	for (int i = route.cursor; i < route.nodes.Count(); ++i)
+	{
+		Node *n = m_network->GetNode(route.nodes[i]);
+		if (!n)
+			continue;
+		point = n->Origin();
+		found = true;
+		if ((point - from).Length2D() >= dist)
+			break;
+	}
+	return found;
 }
 
 bool Poseidon::RandomGoal(const Vector &near, float minDist, Vector &goal)
