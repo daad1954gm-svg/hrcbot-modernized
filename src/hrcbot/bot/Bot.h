@@ -131,6 +131,8 @@ private:
 	void AimAt(const Vector &point, float dt);
 	void MoveToward(const Vector &point, float dt);
 	void EmitCommand();
+	Vector ShakyAimPoint(); // The target, missed by a drifting error.
+	bool TriggerReady();    // Reaction time and pauses between bursts.
 	float StrafeDir(); // -1 or 1, changing at uneven intervals.
 	Vector EyePosition() const;
 	bool RefreshInfo();
@@ -159,6 +161,12 @@ private:
 	bool m_backingOff;
 	bool m_targetVisible;
 	float m_targetSeen;
+	float m_targetFound; // When the current target was first noticed.
+	float m_errYaw, m_errPitch;         // Current aiming error, degrees.
+	float m_errYawGoal, m_errPitchGoal; // Where it is drifting to.
+	float m_errNext;
+	bool m_burstOn;
+	float m_burstNext;
 	float m_wanderTimer;
 	float m_wanderYaw;
 	float m_stuckTimer;

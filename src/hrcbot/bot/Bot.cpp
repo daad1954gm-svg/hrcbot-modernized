@@ -21,6 +21,13 @@ static const float BOT_MAX_SPEED = 450.0f;
 static const float BOT_EYE_HEIGHT = 64.0f;
 static const float BOT_ATTACK_RANGE = 1800.0f;
 
+// 0 is a perfect shot, 100 a beginner; up to 200 for a real pushover.
+static float Handicap()
+{
+	float h = g_cvHandicap ? g_cvHandicap->GetFloat() : 0.0f;
+	return h < 0.0f ? 0.0f : (h > 200.0f ? 200.0f : h);
+}
+
 // ---------------------------------------------------------------------------
 // Visibility
 // ---------------------------------------------------------------------------
@@ -75,6 +82,12 @@ Bot::Bot(edict_t *edict, const char *name, int team, Poseidon *nav)
 	m_backingOff = false;
 	m_targetVisible = false;
 	m_targetSeen = 0.0f;
+	m_targetFound = 0.0f;
+	m_errYaw = m_errPitch = 0.0f;
+	m_errYawGoal = m_errPitchGoal = 0.0f;
+	m_errNext = 0.0f;
+	m_burstOn = true;
+	m_burstNext = 0.0f;
 	m_gravOldWeapon[0] = '\0';
 	m_spawnWeapon[0] = '\0';
 	for (int i = 0; i < GRAV_SKIPS; ++i)
@@ -176,12 +189,9 @@ void Bot::AimAt(const Vector &point, float dt)
 	QAngle cur = m_view;
 	// Handicap lowers the turn speed.  One command runs per server tick, so
 	// turn a number of degrees per command.
-	float handicap = g_cvHandicap ? (float)g_cvHandicap->GetInt() : 0.0f;
-	float step = 12.0f - handicap * 0.06f;
-	if (step < 3.0f)
-		step = 3.0f;
-	if (step > 12.0f)
-		step = 12.0f;
+	float step = 12.0f - Handicap() * 0.085f;
+	if (step < 2.0f)
+		step = 2.0f;
 
 	// Ease into the final angle instead of stopping dead on it.
 	float yawStep = fabs(WrapAngle(target.y - cur.y)) * 0.5f + 0.1f;
@@ -191,6 +201,55 @@ void Bot::AimAt(const Vector &point, float dt)
 	cur.x = ApproachAngle(target.x, cur.x, pitchStep < step ? pitchStep : step);
 	cur.z = 0.0f;
 	m_cmd.viewangles = cur;
+}
+
+// People do not hold their aim dead on a moving target.  The error drifts
+// slowly from one value to the next, so the bot misses without shaking.
+Vector Bot::ShakyAimPoint()
+{
+	float size = Handicap() * 0.07f; // Degrees to either side.
+	if (size <= 0.0f || !g_globals)
+		return m_aimPoint;
+	float now = g_globals->curtime;
+	if (now >= m_errNext || m_errNext > now + 5.0f)
+	{
+		HRandomStream rng((unsigned int)(now * 100.0f) + m_commandNumber * 6151u);
+		m_errYawGoal = rng.RandomFloat(-size, size);
+		m_errPitchGoal = rng.RandomFloat(-size, size) * 0.5f;
+		m_errNext = now + rng.RandomFloat(0.4f, 1.1f);
+	}
+	m_errYaw += (m_errYawGoal - m_errYaw) * 0.06f;
+	m_errPitch += (m_errPitchGoal - m_errPitch) * 0.06f;
+
+	Vector eye = EyePosition();
+	Vector d = m_aimPoint - eye;
+	float dist = d.Length();
+	if (dist < 1.0f)
+		return m_aimPoint;
+	QAngle ang(-RAD2DEG(asin(d.z / dist)) + m_errPitch,
+	           RAD2DEG(atan2(d.y, d.x)) + m_errYaw, 0.0f);
+	Vector forward;
+	AngleVectorsHRC(ang, &forward);
+	return eye + forward * dist;
+}
+
+bool Bot::TriggerReady()
+{
+	float h = Handicap();
+	if (h <= 0.0f || !g_globals)
+		return true;
+	float now = g_globals->curtime;
+	// Reaction time: 0.8 seconds at 100.
+	if (now >= m_targetFound && now - m_targetFound < h * 0.008f)
+		return false;
+	if (now >= m_burstNext || m_burstNext > now + 5.0f)
+	{
+		HRandomStream rng((unsigned int)(now * 100.0f) + m_commandNumber * 4099u);
+		m_burstOn = !m_burstOn;
+		m_burstNext = now + (m_burstOn ? rng.RandomFloat(0.4f, 1.0f)
+		                               : h * 0.01f * rng.RandomFloat(0.3f, 0.8f));
+	}
+	return m_burstOn;
 }
 
 float Bot::StrafeDir()
@@ -277,6 +336,7 @@ void Bot::ChooseTarget()
 			m_aimPoint = pe;
 			m_targetVisible = true;
 			m_targetSeen = g_globals->curtime;
+			m_targetFound = m_targetSeen;
 		}
 	}
 }
@@ -487,7 +547,7 @@ void Bot::Hunt()
 		IPlayerInfo *pi = g_playerInfoManager->GetPlayerInfo(m_target);
 		if (pi)
 		{
-			AimAt(m_aimPoint, dt);
+			AimAt(ShakyAimPoint(), dt);
 			// Close the distance but keep some room.
 			Vector origin = m_pi->GetAbsOrigin();
 			float d = (m_aimPoint - origin).Length();
@@ -523,7 +583,7 @@ void Bot::Attack()
 		m_state = BOT_STATE_HUNT;
 		return;
 	}
-	AimAt(m_aimPoint, dt);
+	AimAt(ShakyAimPoint(), dt);
 
 	// Keep closing on a distant target; once near enough, orbit/strafe instead
 	// of standing still (which previously left long-range bots frozen and
@@ -560,9 +620,8 @@ void Bot::Attack()
 	float pitch = -RAD2DEG(asin(distTo > 1.0f ? to.z / distTo : 0.0f));
 	float yawErr = fabs(WrapAngle(yaw - cur.y));
 	float pitchErr = fabs(WrapAngle(pitch - cur.x));
-	float handicap = g_cvHandicap ? (float)g_cvHandicap->GetInt() : 0.0f;
-	float tolerance = 8.0f + handicap * 0.25f;
-	if (m_targetVisible && yawErr < tolerance && pitchErr < tolerance + 12.0f)
+	float tolerance = 8.0f + Handicap() * 0.1f;
+	if (TriggerReady() && m_targetVisible && yawErr < tolerance && pitchErr < tolerance + 12.0f)
 		m_cmd.buttons |= IN_ATTACK;
 	else
 		m_cmd.buttons &= ~IN_ATTACK;

@@ -703,6 +703,8 @@ void GameManager::CmdInfo(const CCommand &args)
 	        g_cvPhysicsBody && g_cvPhysicsBody->GetBool() ? 1 : 0,
 	        m_physicsBodies, BotCount());
 	HRC_MSG("Movement: smooth (own route per bot)");
+	HRC_MSG("Skill v2: handicap=%i (0=perfect, 100=beginner, 200=hopeless)",
+	        g_cvHandicap ? g_cvHandicap->GetInt() : 0);
 	HRC_MSG("Spawn protection: plugin=%s respect=%i protected players=%i",
 	        SpawnProtectionPluginFound() ? "found" : "not found",
 	        g_cvRespectSpawnProtection &&

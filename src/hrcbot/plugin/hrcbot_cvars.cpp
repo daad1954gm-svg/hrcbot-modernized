@@ -79,8 +79,8 @@ static const CvarSpec s_specs[] =
 	  "auto = keep the weapon the server gives each player (such as a weapon "
 	  "manager's default). Or force one: smg1 pistol 357 crossbow shotgun ar2 frag rpg", &g_cvSpawnWeapon },
 	{ "hrcbot_handicap", "65", A,
-	  "Set this to 0 for a very strong bot. Set a higher integer for your "
-	  "little sister (100).", &g_cvHandicap },
+	  "How badly the bots shoot: 0 = perfect, 65 = average, 100 = beginner, "
+	  "up to 200 = hopeless.", &g_cvHandicap },
 	{ "hrcbot_mute", "0", A,
 	  "Set this to anything else than 0 to disable the bot chatter (default "
 	  "is 0).", &g_cvMute },
